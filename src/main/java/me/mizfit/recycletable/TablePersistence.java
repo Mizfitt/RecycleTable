@@ -119,6 +119,21 @@ public class TablePersistence {
         return null;
     }
 
+    /** Keys of every placed table in the given chunk. */
+    public static java.util.List<String> getKeysInChunk(org.bukkit.Chunk chunk) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String world = chunk.getWorld().getName();
+        for (String key : inventoryMap.keySet()) {
+            String[] p = key.split(":");
+            if (p.length != 4 || !p[0].equals(world)) continue;
+            try {
+                if ((Integer.parseInt(p[1]) >> 4) == chunk.getX() && (Integer.parseInt(p[3]) >> 4) == chunk.getZ())
+                    out.add(key);
+            } catch (NumberFormatException ignored) {}
+        }
+        return out;
+    }
+
     /**
      * Returns the "world:x:y:z" key for the given inventory, or null if it is not a placed table.
      * Used by TableListener to link a RecycleSession to its hologram.
@@ -212,9 +227,8 @@ public class TablePersistence {
                     try { ownerMap.put(key, UUID.fromString(ownerStr)); } catch (Exception ignored) {}
                 }
 
-                // Spawn hologram above this table
-                Location loc = getLocationForKey(key);
-                if (loc != null) HologramManager.spawnHologram(loc);
+                // Tables in chunks that aren't loaded yet get theirs from HologramChunkListener
+                HologramManager.ensureHologram(key);
             }
         } catch (Exception ex) {
             ex.printStackTrace();

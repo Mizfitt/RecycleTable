@@ -33,8 +33,33 @@ public class RecyclingTableItem {
                 ChatColor.AQUA   + "Place this block to make it permanent"
         ));
         meta.getPersistentDataContainer().set(getTableKey(), PersistentDataType.STRING, TABLE_ID);
+        applyGlint(meta);
         table.setItemMeta(meta);
         return table;
+    }
+
+    /**
+     * Enchanted shimmer without a real enchantment (a real one could be
+     * recycled into a book). setEnchantmentGlintOverride exists on 1.20.5+,
+     * newer than the API this compiles against, so it is called reflectively.
+     */
+    private static void applyGlint(ItemMeta meta) {
+        try {
+            meta.getClass().getMethod("setEnchantmentGlintOverride", Boolean.class).invoke(meta, Boolean.TRUE);
+        } catch (ReflectiveOperationException ignored) {}
+    }
+
+    /** Adds the shimmer to tables given out before it existed. */
+    public static void upgradeInventory(Player p) {
+        ItemStack[] contents = p.getInventory().getContents();
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack it = contents[i];
+            if (!isRecyclingTable(it)) continue;
+            ItemMeta meta = it.getItemMeta();
+            applyGlint(meta);
+            it.setItemMeta(meta);
+            p.getInventory().setItem(i, it);
+        }
     }
 
     public static boolean isRecyclingTable(ItemStack i) {

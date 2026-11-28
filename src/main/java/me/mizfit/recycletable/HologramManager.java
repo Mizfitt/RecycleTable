@@ -118,6 +118,32 @@ public class HologramManager {
         return modes.getOrDefault(key, HologramMode.CURRENT_ITEM);
     }
 
+    /**
+     * Spawns the hologram for a table if its chunk is loaded and shows the
+     * current session state. Hologram stands are not saved with the world,
+     * so this runs on startup and whenever a table's chunk loads.
+     */
+    public static void ensureHologram(String key) {
+        Location loc = TablePersistence.getLocationForKey(key);
+        if (loc == null || loc.getWorld() == null) return;
+        if (!loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) return;
+        if (loc.getBlock().getType() != org.bukkit.Material.CRAFTING_TABLE) return;
+
+        HologramMode mode = modes.get(key);
+        spawnHologram(loc);
+        if (mode != null) modes.put(key, mode);
+
+        RecycleSession session = SessionManager.getSessionByTableKey(key);
+        if (session != null && session.isActive()) refresh(key, session);
+        else refreshIdle(key);
+    }
+
+    /** Destroys the stands for a table whose chunk unloaded, keeping its display mode. */
+    public static void despawn(String key) {
+        List<ArmorStand> stands = holograms.remove(key);
+        if (stands != null) killStands(stands);
+    }
+
     /** Removes and destroys the hologram for the given table key. */
     public static void removeHologram(String key) {
         List<ArmorStand> stands = holograms.remove(key);

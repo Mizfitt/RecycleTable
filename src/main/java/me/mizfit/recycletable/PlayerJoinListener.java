@@ -10,6 +10,7 @@ import java.util.UUID;
 public class PlayerJoinListener implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
+        RecyclingTableItem.upgradeInventory(e.getPlayer());
         UUID id = e.getPlayer().getUniqueId();
         RecycleSession s = SessionManager.getSession(id);
         if (s != null && s.isActive()) {
