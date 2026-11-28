@@ -3,6 +3,8 @@ package me.mizfit.recycletable;
 import org.bukkit.ChatColor;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.*;
+
 public class RecycleTable extends JavaPlugin {
     private static RecycleTable instance;
     public SessionStorage storage;
@@ -29,12 +31,17 @@ public class RecycleTable extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new HologramChunkListener(), this);
         getServer().getPluginManager().registerEvents(new ComponentProtectionListener(), this);
 
-        // Command: /recycletable reload
+        // Command: /recycletable <reload|give>
         if (getCommand("recycletable") != null) {
             getCommand("recycletable").setExecutor((sender, cmd, label, args) -> {
                 if (args.length > 0 && args[0].equalsIgnoreCase("debug") && sender instanceof org.bukkit.entity.Player) { RecycleDebug.explainHand((org.bukkit.entity.Player) sender); return true; } // [DEBUG-RECYCLE]
+                if (args.length > 0 && args[0].equalsIgnoreCase("give")) {
+                    GiveCommand.execute(sender, args);
+                    return true;
+                }
                 if (args.length == 0 || !args[0].equalsIgnoreCase("reload")) {
                     sender.sendMessage(ChatColor.YELLOW + "Usage: /recycletable reload");
+                    sender.sendMessage(ChatColor.YELLOW + "       " + GiveCommand.USAGE);
                     return true;
                 }
                 reloadConfig();
@@ -42,6 +49,15 @@ public class RecycleTable extends JavaPlugin {
                 RecipeManager.initialize();
                 sender.sendMessage(ChatColor.GREEN + "RecycleTable config reloaded.");
                 return true;
+            });
+            getCommand("recycletable").setTabCompleter((sender, cmd, label, args) -> {
+                if (args.length == 1) {
+                    List<String> subs = new ArrayList<>(Arrays.asList("reload", "give", "debug"));
+                    subs.removeIf(s -> !s.startsWith(args[0].toLowerCase(Locale.ROOT)));
+                    return subs;
+                }
+                if (args[0].equalsIgnoreCase("give")) return GiveCommand.tabComplete(args);
+                return Collections.emptyList();
             });
         }
 
