@@ -51,9 +51,10 @@ public class RecyclingTableItem {
     }
 
     /**
-     * Adds the shimmer to tables and components made before it existed.
-     * Needed because the table recipe matches components exactly, so an
-     * old component without the shimmer would no longer fit the recipe.
+     * Brings tables and components made by older versions up to date
+     * (shimmer, current name and lore). Needed because the table recipe
+     * matches components exactly, so an outdated component would no longer
+     * fit the recipe.
      */
     public static void upgradeItems(Inventory inv) {
         ItemStack[] contents = inv.getContents();
@@ -61,8 +62,14 @@ public class RecyclingTableItem {
             ItemStack it = contents[i];
             if (!isRecyclingTable(it) && !CustomItems.isComponent(it)) continue;
             ItemMeta before = it.getItemMeta();
-            ItemMeta after = before.clone();
-            applyGlint(after);
+            ItemMeta after;
+            ItemStack fresh = CustomItems.create(CustomItems.getId(it));
+            if (fresh != null && fresh.getType() == it.getType()) {
+                after = fresh.getItemMeta();
+            } else {
+                after = before.clone();
+                applyGlint(after);
+            }
             if (after.equals(before)) continue;
             it.setItemMeta(after);
             inv.setItem(i, it);
