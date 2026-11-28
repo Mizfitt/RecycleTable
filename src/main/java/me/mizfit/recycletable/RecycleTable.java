@@ -30,6 +30,7 @@ public class RecycleTable extends JavaPlugin {
         // Command: /recycletable reload
         if (getCommand("recycletable") != null) {
             getCommand("recycletable").setExecutor((sender, cmd, label, args) -> {
+                if (args.length > 0 && args[0].equalsIgnoreCase("debug") && sender instanceof org.bukkit.entity.Player) { RecycleDebug.explainHand((org.bukkit.entity.Player) sender); return true; } // [DEBUG-RECYCLE]
                 if (args.length == 0 || !args[0].equalsIgnoreCase("reload")) {
                     sender.sendMessage(ChatColor.YELLOW + "Usage: /recycletable reload");
                     return true;

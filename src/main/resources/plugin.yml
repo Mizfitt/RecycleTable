@@ -10,5 +10,5 @@ commands:
     permission: recycletable.give
   recycletable:
     description: RecycleTable admin commands
-    usage: /recycletable reload
+    usage: /recycletable <reload|debug>
     permission: recycletable.admin

@@ -183,8 +183,10 @@ public class RecycleSession {
     }
 
     private void processSingleItem(ItemStack item) {
+        if (RecycleDebug.enabled()) RecycleDebug.begin(item.getAmount() + "x " + item.getType().name()); // [DEBUG-RECYCLE]
         List<ItemStack> decomposed = RecipeManager.decomposeToRaw(item);
         double durabilityFactor = CompatibilityUtils.getDurabilityFactor(item);
+        RecycleDebug.line(0, ChatColor.WHITE + "Step 3: scale by stack size " + item.getAmount() + " and durability factor " + RecycleDebug.fmt(durabilityFactor) + ", then round down"); // [DEBUG-RECYCLE]
         Map<Material, Integer> aggregated = new HashMap<>();
         Map<Material, Double>  scaledAmounts = new HashMap<>();
 
@@ -192,12 +194,14 @@ public class RecycleSession {
             int baseAmt = raw.getAmount() * item.getAmount(); // scale by stack size
             double scaled = baseAmt * durabilityFactor;
             int floored = (int) Math.floor(scaled);
+            RecycleDebug.line(1, raw.getType().name() + ": " + raw.getAmount() + " x " + item.getAmount() + " x " + RecycleDebug.fmt(durabilityFactor) + " = " + RecycleDebug.fmt(scaled) + " -> " + floored); // [DEBUG-RECYCLE]
             if (floored > 0) aggregated.merge(raw.getType(), floored, Integer::sum);
             // Track scaled values for probabilistic fallback
             scaledAmounts.merge(raw.getType(), scaled, Double::sum);
         }
 
         if (aggregated.isEmpty()) {
+            RecycleDebug.line(0, ChatColor.WHITE + "Everything rounded to 0, so each material gets a random roll (chance = its scaled value)"); // [DEBUG-RECYCLE]
             // Each material gets its own independent probability roll.
             // e.g. 12% durability diamond pickaxe: diamonds scaled=0.36 → 36% chance of 1 diamond,
             //                                       sticks scaled=0.24  → 24% chance of 1 stick.
@@ -214,6 +218,8 @@ public class RecycleSession {
         }
 
         Player pl = Bukkit.getPlayer(owner);
+        RecycleDebug.line(0, ChatColor.GREEN + "Final output: " + aggregated); // [DEBUG-RECYCLE]
+        RecycleDebug.end(pl); // [DEBUG-RECYCLE]
         Map<Material, Integer> overflow = new HashMap<>();
 
         for (Map.Entry<Material, Integer> out : aggregated.entrySet()) {

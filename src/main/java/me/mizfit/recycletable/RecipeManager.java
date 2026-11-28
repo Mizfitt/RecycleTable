@@ -57,6 +57,7 @@ public class RecipeManager {
     private static void generateAllRecipes() {
         recipes.clear();
         fracCache.clear();
+        RecycleDebug.resetIndex(); // [DEBUG-RECYCLE]
 
         // Iterate every registered recipe in load order.
         // Vanilla recipes are registered first, so the first shaped/shapeless
@@ -71,13 +72,15 @@ public class RecipeManager {
             Material resultMat = rec.getResult().getType();
             if (resultMat == Material.AIR || !resultMat.isItem()) continue;
             if (blacklist.contains(resultMat)) continue;
-            if (recipes.containsKey(resultMat)) continue; // first recipe wins
 
             // Skip all non-crafting recipe types
             if (rec instanceof FurnaceRecipe) continue;
             String cls = rec.getClass().getSimpleName().toLowerCase(Locale.ROOT);
             if (cls.contains("blast") || cls.contains("smok") || cls.contains("campfire")
                     || cls.contains("stonecutt") || cls.contains("smithing")) continue;
+
+            RecycleDebug.recordCandidate(resultMat, rec); // [DEBUG-RECYCLE]
+            if (recipes.containsKey(resultMat)) continue; // first recipe wins
 
             List<ItemStack> ingredients = new ArrayList<>();
             int resultAmount = Math.max(1, rec.getResult().getAmount());
@@ -115,6 +118,7 @@ public class RecipeManager {
 
             if (ingredients.isEmpty()) continue;
             recipes.put(resultMat, new RecipeData(ingredients, resultAmount));
+            RecycleDebug.recordChosen(resultMat, rec, ingredients, resultAmount); // [DEBUG-RECYCLE]
         }
 
         // Every item without a crafting recipe becomes a "base material"
@@ -143,10 +147,13 @@ public class RecipeManager {
      */
     public static List<ItemStack> decomposeToRaw(ItemStack item) {
         if (item == null || item.getType() == Material.AIR) return Collections.emptyList();
+        RecycleDebug.line(0, org.bukkit.ChatColor.WHITE + "Step 1: break 1x " + item.getType().name() + " into ingredients (max depth " + MAX_DECOMPOSE_DEPTH + ")"); // [DEBUG-RECYCLE]
         Map<Material, Double> fractions = toFractional(item.getType(), new HashSet<>(), 0);
+        RecycleDebug.line(0, org.bukkit.ChatColor.WHITE + "Step 2: round each total to a whole number (minimum 1)"); // [DEBUG-RECYCLE]
         List<ItemStack> result = new ArrayList<>();
         for (Map.Entry<Material, Double> e : fractions.entrySet()) {
             int amt = (int) Math.max(1, Math.round(e.getValue()));
+            RecycleDebug.line(1, e.getKey().name() + ": " + RecycleDebug.fmt(e.getValue()) + " -> " + amt); // [DEBUG-RECYCLE]
             result.add(new ItemStack(e.getKey(), amt));
         }
         return result;
@@ -162,17 +169,23 @@ public class RecipeManager {
     private static Map<Material, Double> toFractional(Material mat,
                                                        Set<Material> seen,
                                                        int depth) {
-        if (blacklist.contains(mat) || seen.contains(mat) || depth >= MAX_DECOMPOSE_DEPTH)
+        if (blacklist.contains(mat) || seen.contains(mat) || depth >= MAX_DECOMPOSE_DEPTH) {
+            RecycleDebug.line(2 * depth + 1, mat.name() + ": kept as-is (blacklisted, loop, or depth limit)"); // [DEBUG-RECYCLE]
             return singleFrac(mat, 1.0);
+        }
 
         RecipeData recipe = getRecipeFor(mat);
-        if (recipe == null || isSelfRef(recipe, mat))
+        if (recipe == null || isSelfRef(recipe, mat)) {
+            RecycleDebug.line(2 * depth + 1, mat.name() + ": no crafting recipe, returned as-is"); // [DEBUG-RECYCLE]
             return singleFrac(mat, 1.0);
+        }
 
         // Only cache top-level results (empty seen set) to avoid storing
         // context-dependent results that would be wrong on re-use.
-        if (seen.isEmpty() && fracCache.containsKey(mat))
-            return fracCache.get(mat);
+        boolean useCache = seen.isEmpty() && fracCache.containsKey(mat);
+        if (RecycleDebug.tracing()) useCache = false; // [DEBUG-RECYCLE]
+        if (useCache) return fracCache.get(mat);
+        RecycleDebug.recipeInfo(2 * depth + 1, mat); // [DEBUG-RECYCLE]
 
         seen.add(mat);
         int yield = recipe.getResultAmount();
@@ -188,6 +201,7 @@ public class RecipeManager {
                     && !seen.contains(ingredient.getType())
                     && depth + 1 < MAX_DECOMPOSE_DEPTH;
 
+            RecycleDebug.line(2 * depth + 2, ingredient.getAmount() + "x " + ingredient.getType().name() + " / yield " + yield + " = " + RecycleDebug.fmt(perUnit) + " per 1 " + mat.name() + (canRecurse ? ", breaking down further:" : ", kept (" + (sub == null || isSelfRef(sub, ingredient.getType()) ? "base material" : depth + 1 >= MAX_DECOMPOSE_DEPTH ? "depth limit" : "loop") + ")")); // [DEBUG-RECYCLE]
             if (canRecurse) {
                 Map<Material, Double> subFrac =
                         toFractional(ingredient.getType(), new HashSet<>(seen), depth + 1);
@@ -198,6 +212,7 @@ public class RecipeManager {
             }
         }
 
+        if (RecycleDebug.tracing()) { StringBuilder dbg = new StringBuilder(); result.forEach((k, v) -> dbg.append(k.name()).append('=').append(RecycleDebug.fmt(v)).append(' ')); RecycleDebug.line(2 * depth + 1, org.bukkit.ChatColor.YELLOW + "= 1 " + mat.name() + " costs: " + dbg.toString().trim()); } // [DEBUG-RECYCLE]
         if (seen.size() == 1) fracCache.put(mat, result); // only cache root calls
         return result;
     }

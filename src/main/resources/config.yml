@@ -154,6 +154,10 @@ analytics:
 # ==============================================================
 dev:
   instant-processing: false
+  # TEMPORARY: print a step-by-step breakdown of how each recycled item's
+  # output was calculated (chat + console). /recycletable debug explains the
+  # held item without recycling it. [DEBUG-RECYCLE]
+  debug-recycle: false
 
 
 # ==============================================================
