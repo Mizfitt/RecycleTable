@@ -1,44 +1,52 @@
 package me.mizfit.recycletable;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.inventory.*;
 import java.util.*;
 
 /**
- * Handles recipe discovery and decomposition for recyclable items.
+ * Indexes crafting recipes and turns a recycled stack into whole-number outputs.
  *
- * Recipe indexing uses Bukkit.recipeIterator() rather than getRecipesFor().
- * getRecipesFor() can return unexpected recipes (datapack, smithing, repair)
- * before the vanilla crafting recipe in newer Paper versions. The iterator
- * gives every registered recipe in load order so we can take the first
- * shaped/shapeless recipe per material reliably.
+ * Recycling works in whole recipe groups only: a material is broken down into
+ * its ingredients only as many times as it divides evenly, and the remainder
+ * is returned as-is. Each recipe is first reduced to its smallest whole ratio
+ * (2 planks → 4 sticks becomes 1 plank per 2 sticks). Example: 27 sticks →
+ * 13 planks + 1 stick → 3 logs + 1 plank + 1 stick. Leftovers of the same
+ * material are pooled before the next breakdown, so nothing is lost to rounding
+ * and nothing is created from it.
  *
- * Smelting, blasting, smoking, stonecutting, and smithing recipes are
- * skipped entirely — they describe transformations that run backwards for
- * recycling (ore → ingot would make recycling return ore instead of ingot).
+ * Breakdown stops at:
+ *  - materials with no crafting recipe (logs, ores, mob drops, ...)
+ *  - materials listed in recycling.base-materials (ingots, gems, leather, ...)
+ *  - recipes that would loop back (iron block ↔ ingot, kelp ↔ kelp block):
+ *    only the "unpacking" direction (block → 9 items) is used.
  *
- * Shaped recipes count character occurrences in the shape grid so that
- * e.g. a pickaxe correctly indexes diamond×3 + stick×2, not 1 of each.
+ * Recipes that accept several materials (sticks from any planks) pick the
+ * option matching the recycled item's wood/colour prefix, so a spruce fence
+ * returns spruce, not oak.
  *
- * Recipe yield (result amount) is recorded and used to normalise ingredient
- * fractions, so 2 planks → 4 sticks means 1 stick costs 0.5 planks.
- *
- * Decomposition depth is capped at MAX_DECOMPOSE_DEPTH so natural-drop items
- * (leather, string, …) are not chased to their sub-crafting ingredients.
+ * Only shaped and shapeless crafting recipes are indexed: smelting, smithing,
+ * stonecutting etc. would run backwards (ingot → ore) when reversed.
  */
 public class RecipeManager {
 
-    private static final int MAX_DECOMPOSE_DEPTH = 2;
+    private static final List<String> DEFAULT_BASE_MATERIALS = Arrays.asList(
+            "*_INGOT", "DIAMOND", "EMERALD", "LAPIS_LAZULI", "REDSTONE", "COAL", "CHARCOAL",
+            "QUARTZ", "AMETHYST_SHARD", "NETHERITE_SCRAP", "LEATHER", "STRING", "SLIME_BALL",
+            "HONEYCOMB", "GLOWSTONE_DUST", "BONE_MEAL", "WHEAT", "*_DYE");
 
-    private static final Map<Material, RecipeData>           recipes   = new HashMap<>();
-    private static final Set<Material>                       blacklist = new HashSet<>();
-    private static final Map<Material, Map<Material, Double>> fracCache = new HashMap<>();
+    private static final Map<Material, RecipeData> recipes       = new HashMap<>();
+    private static final Set<Material>             blacklist     = new HashSet<>();
+    private static final Set<Material>             baseMaterials = new HashSet<>();
 
     // ── Init ─────────────────────────────────────────────────────────────────
 
     public static void initialize() {
         loadBlacklist();
+        loadBaseMaterials();
         generateAllRecipes();
     }
 
@@ -52,16 +60,40 @@ public class RecipeManager {
         }
     }
 
+    private static void loadBaseMaterials() {
+        baseMaterials.clear();
+        FileConfiguration cfg = RecycleTable.getInstance().getConfig();
+        List<String> patterns = cfg.isList("recycling.base-materials")
+                ? cfg.getStringList("recycling.base-materials") : DEFAULT_BASE_MATERIALS;
+        for (String raw : patterns) {
+            String p = raw.trim().toUpperCase(Locale.ROOT);
+            boolean matched = false;
+            for (Material m : Material.values()) {
+                if (m.name().startsWith("LEGACY_")) continue;
+                if (matchesPattern(m.name(), p)) { baseMaterials.add(m); matched = true; }
+            }
+            if (!matched) Bukkit.getLogger().warning("[RecycleTable] base-materials entry matched nothing: " + raw);
+        }
+    }
+
+    /** Supports exact names plus a leading and/or trailing * wildcard. */
+    private static boolean matchesPattern(String name, String p) {
+        boolean head = p.startsWith("*"), tail = p.endsWith("*") && p.length() > 1;
+        String core = p.substring(head ? 1 : 0, tail ? p.length() - 1 : p.length());
+        if (head && tail) return name.contains(core);
+        if (head) return name.endsWith(core);
+        if (tail) return name.startsWith(core);
+        return name.equals(core);
+    }
+
     // ── Recipe indexing ───────────────────────────────────────────────────────
 
     private static void generateAllRecipes() {
         recipes.clear();
-        fracCache.clear();
         RecycleDebug.resetIndex(); // [DEBUG-RECYCLE]
 
-        // Iterate every registered recipe in load order.
         // Vanilla recipes are registered first, so the first shaped/shapeless
-        // recipe we encounter for a given material is the canonical vanilla one.
+        // recipe seen for a material is the canonical vanilla one.
         Iterator<Recipe> iter = Bukkit.recipeIterator();
         while (iter.hasNext()) {
             Recipe rec;
@@ -72,65 +104,64 @@ public class RecipeManager {
             Material resultMat = rec.getResult().getType();
             if (resultMat == Material.AIR || !resultMat.isItem()) continue;
             if (blacklist.contains(resultMat)) continue;
-
-            // Skip all non-crafting recipe types
-            if (rec instanceof FurnaceRecipe) continue;
-            String cls = rec.getClass().getSimpleName().toLowerCase(Locale.ROOT);
-            if (cls.contains("blast") || cls.contains("smok") || cls.contains("campfire")
-                    || cls.contains("stonecutt") || cls.contains("smithing")) continue;
+            if (!(rec instanceof ShapedRecipe) && !(rec instanceof ShapelessRecipe)) continue;
 
             RecycleDebug.recordCandidate(resultMat, rec); // [DEBUG-RECYCLE]
             if (recipes.containsKey(resultMat)) continue; // first recipe wins
 
-            List<ItemStack> ingredients = new ArrayList<>();
-            int resultAmount = Math.max(1, rec.getResult().getAmount());
-
+            List<Ingredient> ingredients = new ArrayList<>();
             try {
                 if (rec instanceof ShapedRecipe) {
                     ShapedRecipe shaped = (ShapedRecipe) rec;
-                    String[] shape = shaped.getShape();
-                    Map<Character, ItemStack> map = shaped.getIngredientMap();
-
-                    // Count how many times each character appears in the shape grid.
-                    // getIngredientMap() gives char→item but NOT the per-slot count,
-                    // so we tally occurrences ourselves (e.g. "DDD" gives D→3).
-                    Map<Character, Integer> charCount = new HashMap<>();
-                    for (String row : shape)
-                        for (char c : row.toCharArray())
-                            if (c != ' ') charCount.merge(c, 1, Integer::sum);
-
-                    for (Map.Entry<Character, Integer> e : charCount.entrySet()) {
-                        ItemStack base = map.get(e.getKey());
-                        if (base == null || base.getType() == Material.AIR) continue;
-                        ItemStack counted = base.clone();
-                        counted.setAmount(e.getValue());
-                        ingredients.add(counted);
-                    }
-
-                } else if (rec instanceof ShapelessRecipe) {
-                    for (ItemStack i : ((ShapelessRecipe) rec).getIngredientList())
-                        if (i != null && i.getType() != Material.AIR) ingredients.add(i);
-
+                    Map<Character, RecipeChoice> choices = shaped.getChoiceMap();
+                    for (String row : shaped.getShape())
+                        for (char c : row.toCharArray()) {
+                            if (c == ' ') continue;
+                            List<Material> opts = optionsOf(choices.get(c));
+                            if (!opts.isEmpty()) ingredients.add(new Ingredient(opts, 1));
+                        }
                 } else {
-                    continue; // unknown type — skip
+                    for (RecipeChoice ch : ((ShapelessRecipe) rec).getChoiceList()) {
+                        List<Material> opts = optionsOf(ch);
+                        if (!opts.isEmpty()) ingredients.add(new Ingredient(opts, 1));
+                    }
                 }
             } catch (Throwable ignored) { continue; }
 
             if (ingredients.isEmpty()) continue;
-            recipes.put(resultMat, new RecipeData(ingredients, resultAmount));
-            RecycleDebug.recordChosen(resultMat, rec, ingredients, resultAmount); // [DEBUG-RECYCLE]
+            RecipeData data = new RecipeData(ingredients, Math.max(1, rec.getResult().getAmount()));
+            recipes.put(resultMat, data);
+            RecycleDebug.recordChosen(resultMat, rec, data.getIngredients(), data.getResultAmount()); // [DEBUG-RECYCLE]
         }
 
-        // Every item without a crafting recipe becomes a "base material"
-        // represented as a self-reference so decomposition terminates cleanly.
+        // Items without a crafting recipe get a self-reference so lookups never return null.
         for (Material mat : Material.values()) {
             if (mat == Material.AIR || !mat.isItem() || blacklist.contains(mat)) continue;
             if (!recipes.containsKey(mat))
                 recipes.put(mat, new RecipeData(
-                        Collections.singletonList(new ItemStack(mat, 1)), 1));
+                        Collections.singletonList(new Ingredient(Collections.singletonList(mat), 1)), 1));
         }
 
         Bukkit.getLogger().info("[RecycleTable] Indexed " + recipes.size() + " recipes.");
+    }
+
+    @SuppressWarnings("deprecation")
+    private static List<Material> optionsOf(RecipeChoice ch) {
+        List<Material> out = new ArrayList<>();
+        if (ch == null) return out;
+        if (ch instanceof RecipeChoice.MaterialChoice) {
+            for (Material m : ((RecipeChoice.MaterialChoice) ch).getChoices())
+                if (m != Material.AIR && m.isItem() && !out.contains(m)) out.add(m);
+        } else if (ch instanceof RecipeChoice.ExactChoice) {
+            for (ItemStack is : ((RecipeChoice.ExactChoice) ch).getChoices())
+                if (is != null && is.getType() != Material.AIR && !out.contains(is.getType())) out.add(is.getType());
+        } else {
+            try {
+                ItemStack is = ch.getItemStack();
+                if (is != null && is.getType() != Material.AIR) out.add(is.getType());
+            } catch (Throwable ignored) {}
+        }
+        return out;
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -142,97 +173,187 @@ public class RecipeManager {
     public static int getRecipeCount() { return recipes.size(); }
 
     /**
-     * Returns the raw crafting ingredients for ONE unit of item.getType().
-     * processSingleItem multiplies by stack size separately.
+     * Returns the whole-number output for recycling the full stack.
+     * Damaged items (durability < 1) return a scaled share of their recipe,
+     * rounded down, with a random roll per material if everything rounds to 0.
      */
-    public static List<ItemStack> decomposeToRaw(ItemStack item) {
-        if (item == null || item.getType() == Material.AIR) return Collections.emptyList();
-        RecycleDebug.line(0, org.bukkit.ChatColor.WHITE + "Step 1: break 1x " + item.getType().name() + " into ingredients (max depth " + MAX_DECOMPOSE_DEPTH + ")"); // [DEBUG-RECYCLE]
-        Map<Material, Double> fractions = toFractional(item.getType(), new HashSet<>(), 0);
-        RecycleDebug.line(0, org.bukkit.ChatColor.WHITE + "Step 2: round each total to a whole number (minimum 1)"); // [DEBUG-RECYCLE]
-        List<ItemStack> result = new ArrayList<>();
-        for (Map.Entry<Material, Double> e : fractions.entrySet()) {
-            int amt = (int) Math.max(1, Math.round(e.getValue()));
-            RecycleDebug.line(1, e.getKey().name() + ": " + RecycleDebug.fmt(e.getValue()) + " -> " + amt); // [DEBUG-RECYCLE]
-            result.add(new ItemStack(e.getKey(), amt));
+    public static Map<Material, Integer> recycle(ItemStack item, double durability) {
+        Map<Material, Integer> counts = new LinkedHashMap<>();
+        if (item == null || item.getType() == Material.AIR) return counts;
+
+        Material top = item.getType();
+        int n = item.getAmount();
+        String hint = top.name();
+        RecycleDebug.line(0, ChatColor.WHITE + "Start: " + n + "x " + top.name() + ", durability " + RecycleDebug.fmt(durability)); // [DEBUG-RECYCLE]
+
+        Unit topUnit = durability < 0.999 ? unitFor(top, hint) : null;
+        if (topUnit != null) {
+            RecycleDebug.recipeInfo(1, top); // [DEBUG-RECYCLE]
+            RecycleDebug.line(1, "Damaged item: each ingredient x " + RecycleDebug.fmt(durability) + ", rounded down"); // [DEBUG-RECYCLE]
+            Map<Material, Double> exact = new LinkedHashMap<>();
+            for (Map.Entry<Material, Integer> e : topUnit.in.entrySet()) {
+                double v = (double) e.getValue() * n * durability / topUnit.out;
+                exact.put(e.getKey(), v);
+                int whole = (int) Math.floor(v);
+                RecycleDebug.line(2, e.getKey().name() + ": " + RecycleDebug.fmt(v) + " -> " + whole); // [DEBUG-RECYCLE]
+                if (whole > 0) counts.merge(e.getKey(), whole, Integer::sum);
+            }
+            if (counts.isEmpty()) {
+                // e.g. 12% diamond pickaxe: diamonds 0.36 → 36% chance of 1, sticks 0.24 → 24% chance of 1
+                for (Map.Entry<Material, Double> e : exact.entrySet())
+                    if (Math.random() < e.getValue()) counts.put(e.getKey(), 1);
+                if (counts.isEmpty() && !exact.isEmpty())
+                    counts.put(Collections.max(exact.entrySet(), Map.Entry.comparingByValue()).getKey(), 1);
+                RecycleDebug.line(2, "Everything rounded to 0, random roll gave " + counts); // [DEBUG-RECYCLE]
+            }
+        } else {
+            counts.put(top, n);
         }
-        return result;
+
+        condense(counts, hint);
+        if (RecycleDebug.tracing()) { RecycleDebug.line(0, ChatColor.WHITE + "Not broken down further:"); counts.keySet().forEach(m -> RecycleDebug.line(1, m.name() + ": " + keepReason(m, hint))); } // [DEBUG-RECYCLE]
+        return counts;
     }
 
-    // ── Fractional decomposition ──────────────────────────────────────────────
+    // ── Whole-group breakdown ─────────────────────────────────────────────────
 
-    /**
-     * Returns fractional ingredient amounts to produce exactly 1 unit of mat.
-     * Doubles are used throughout to avoid compounding rounding errors across
-     * multi-level chains (e.g. sticks cost 0.5 planks each, not 1).
-     */
-    private static Map<Material, Double> toFractional(Material mat,
-                                                       Set<Material> seen,
-                                                       int depth) {
-        if (blacklist.contains(mat) || seen.contains(mat) || depth >= MAX_DECOMPOSE_DEPTH) {
-            RecycleDebug.line(2 * depth + 1, mat.name() + ": kept as-is (blacklisted, loop, or depth limit)"); // [DEBUG-RECYCLE]
-            return singleFrac(mat, 1.0);
+    /** Repeatedly breaks materials into ingredients in whole groups until nothing more divides evenly. */
+    private static void condense(Map<Material, Integer> counts, String hint) {
+        Set<Material> shown = new HashSet<>(); // [DEBUG-RECYCLE]
+        boolean changed = true;
+        int passes = 0;
+        while (changed && passes++ < 64) {
+            changed = false;
+            for (Material m : new ArrayList<>(counts.keySet())) {
+                int have = counts.getOrDefault(m, 0);
+                if (have <= 0) continue;
+                Unit u = unitFor(m, hint);
+                if (u == null) continue;
+                int groups = have / u.out;
+                if (groups == 0) continue;
+
+                int left = have - groups * u.out;
+                if (left > 0) counts.put(m, left); else counts.remove(m);
+                for (Map.Entry<Material, Integer> e : u.in.entrySet())
+                    counts.merge(e.getKey(), e.getValue() * groups, Integer::sum);
+                changed = true;
+
+                if (shown.add(m)) RecycleDebug.recipeInfo(1, m); // [DEBUG-RECYCLE]
+                RecycleDebug.line(2, have + "x " + m.name() + " in groups of " + u.out + " = " + groups + " group(s) of " + u.in + ", " + left + " left over"); // [DEBUG-RECYCLE]
+            }
         }
+    }
 
-        RecipeData recipe = getRecipeFor(mat);
-        if (recipe == null || isSelfRef(recipe, mat)) {
-            RecycleDebug.line(2 * depth + 1, mat.name() + ": no crafting recipe, returned as-is"); // [DEBUG-RECYCLE]
-            return singleFrac(mat, 1.0);
-        }
+    /** Smallest whole breakdown of m, or null if m should not be broken down. */
+    private static Unit unitFor(Material m, String hint) {
+        Unit u = rawUnit(m, hint);
+        if (u == null) return null;
+        for (Material x : u.in.keySet())
+            if (reaches(x, m, hint, new HashSet<>(), 0)) return null;
+        return u;
+    }
 
-        // Only cache top-level results (empty seen set) to avoid storing
-        // context-dependent results that would be wrong on re-use.
-        boolean useCache = seen.isEmpty() && fracCache.containsKey(mat);
-        if (RecycleDebug.tracing()) useCache = false; // [DEBUG-RECYCLE]
-        if (useCache) return fracCache.get(mat);
-        RecycleDebug.recipeInfo(2 * depth + 1, mat); // [DEBUG-RECYCLE]
+    private static Unit rawUnit(Material m, String hint) {
+        if (blacklist.contains(m) || baseMaterials.contains(m)) return null;
+        RecipeData r = recipes.get(m);
+        if (r == null || r.isSelfRef(m)) return null;
 
-        seen.add(mat);
-        int yield = recipe.getResultAmount();
-        Map<Material, Double> result = new HashMap<>();
+        Map<Material, Integer> in = new LinkedHashMap<>();
+        for (Ingredient ing : r.ingredients) in.merge(pickOption(ing.options, hint), ing.amount, Integer::sum);
+        if (in.containsKey(m)) return null;
 
-        for (ItemStack ingredient : recipe.getIngredients()) {
-            if (ingredient == null || ingredient.getType() == Material.AIR) continue;
-            double perUnit = (double) ingredient.getAmount() / yield;
-
-            RecipeData sub = getRecipeFor(ingredient.getType());
-            boolean canRecurse = sub != null
-                    && !isSelfRef(sub, ingredient.getType())
-                    && !seen.contains(ingredient.getType())
-                    && depth + 1 < MAX_DECOMPOSE_DEPTH;
-
-            RecycleDebug.line(2 * depth + 2, ingredient.getAmount() + "x " + ingredient.getType().name() + " / yield " + yield + " = " + RecycleDebug.fmt(perUnit) + " per 1 " + mat.name() + (canRecurse ? ", breaking down further:" : ", kept (" + (sub == null || isSelfRef(sub, ingredient.getType()) ? "base material" : depth + 1 >= MAX_DECOMPOSE_DEPTH ? "depth limit" : "loop") + ")")); // [DEBUG-RECYCLE]
-            if (canRecurse) {
-                Map<Material, Double> subFrac =
-                        toFractional(ingredient.getType(), new HashSet<>(seen), depth + 1);
-                for (Map.Entry<Material, Double> e : subFrac.entrySet())
-                    result.merge(e.getKey(), e.getValue() * perUnit, Double::sum);
-            } else {
-                result.merge(ingredient.getType(), perUnit, Double::sum);
+        // Reversible pairs (block ↔ ingot): only break down in the unpacking
+        // direction, i.e. skip "1 block → 9 items" when the block is made of m.
+        int totalIn = 0;
+        for (int v : in.values()) totalIn += v;
+        if (r.resultAmount > totalIn) {
+            for (Material x : in.keySet()) {
+                RecipeData rx = recipes.get(x);
+                if (rx == null) continue;
+                for (Ingredient i : rx.ingredients) if (i.options.contains(m)) return null;
             }
         }
 
-        if (RecycleDebug.tracing()) { StringBuilder dbg = new StringBuilder(); result.forEach((k, v) -> dbg.append(k.name()).append('=').append(RecycleDebug.fmt(v)).append(' ')); RecycleDebug.line(2 * depth + 1, org.bukkit.ChatColor.YELLOW + "= 1 " + mat.name() + " costs: " + dbg.toString().trim()); } // [DEBUG-RECYCLE]
-        if (seen.size() == 1) fracCache.put(mat, result); // only cache root calls
-        return result;
+        int g = r.resultAmount;
+        for (int v : in.values()) g = gcd(g, v);
+        Map<Material, Integer> scaled = new LinkedHashMap<>();
+        for (Map.Entry<Material, Integer> e : in.entrySet()) scaled.put(e.getKey(), e.getValue() / g);
+        return new Unit(r.resultAmount / g, scaled);
     }
 
-    private static Map<Material, Double> singleFrac(Material mat, double v) {
-        Map<Material, Double> m = new HashMap<>(); m.put(mat, v); return m;
+    private static boolean reaches(Material from, Material target, String hint, Set<Material> visited, int depth) {
+        if (from == target) return true;
+        if (depth > 12 || !visited.add(from)) return false;
+        Unit u = rawUnit(from, hint);
+        if (u == null) return false;
+        for (Material x : u.in.keySet())
+            if (reaches(x, target, hint, visited, depth + 1)) return true;
+        return false;
     }
 
-    private static boolean isSelfRef(RecipeData r, Material mat) {
-        List<ItemStack> ing = r.getIngredients();
-        return ing.size() == 1 && ing.get(0).getType() == mat;
+    /** Picks the option sharing the most leading name words with the item (SPRUCE_FENCE → SPRUCE_PLANKS), shortest name on ties. */
+    private static Material pickOption(List<Material> options, String hint) {
+        if (options.size() == 1) return options.get(0);
+        String[] h = hint.split("_");
+        Material best = options.get(0);
+        int bestScore = -1;
+        for (Material o : options) {
+            String[] t = o.name().split("_");
+            int s = 0;
+            while (s < t.length && s < h.length && t[s].equals(h[s])) s++;
+            if (s > bestScore || (s == bestScore && o.name().length() < best.name().length())) {
+                best = o;
+                bestScore = s;
+            }
+        }
+        return best;
     }
 
-    // ── RecipeData ────────────────────────────────────────────────────────────
+    private static int gcd(int a, int b) { return b == 0 ? a : gcd(b, a % b); }
+
+    // [DEBUG-RECYCLE] whole method
+    private static String keepReason(Material m, String hint) {
+        if (blacklist.contains(m)) return "blacklisted";
+        if (baseMaterials.contains(m)) return "base material (recycling.base-materials)";
+        RecipeData r = recipes.get(m);
+        if (r == null || r.isSelfRef(m)) return "no crafting recipe";
+        Unit raw = rawUnit(m, hint);
+        if (raw == null) return "recipe would loop back (e.g. block <-> ingot)";
+        if (unitFor(m, hint) == null) return "recipe loops back to itself";
+        return "not enough for a whole group (needs " + raw.out + ")";
+    }
+
+    // ── Data ──────────────────────────────────────────────────────────────────
+
+    private static final class Unit {
+        final int out;
+        final Map<Material, Integer> in;
+        Unit(int out, Map<Material, Integer> in) { this.out = out; this.in = in; }
+    }
+
+    static final class Ingredient {
+        final List<Material> options;
+        final int amount;
+        Ingredient(List<Material> options, int amount) { this.options = options; this.amount = amount; }
+    }
 
     public static class RecipeData {
-        private final List<ItemStack> ingredients;
+        private final List<Ingredient> ingredients;
         private final int resultAmount;
-        RecipeData(List<ItemStack> i, int r) { ingredients = i; resultAmount = r; }
-        public List<ItemStack> getIngredients() { return ingredients; }
-        public int getResultAmount()            { return resultAmount; }
+        RecipeData(List<Ingredient> i, int r) { ingredients = i; resultAmount = r; }
+
+        /** Ingredients merged by their default (first) option. */
+        public List<ItemStack> getIngredients() {
+            Map<Material, Integer> merged = new LinkedHashMap<>();
+            for (Ingredient i : ingredients) merged.merge(i.options.get(0), i.amount, Integer::sum);
+            List<ItemStack> out = new ArrayList<>();
+            merged.forEach((m, a) -> out.add(new ItemStack(m, a)));
+            return out;
+        }
+        public int getResultAmount() { return resultAmount; }
+
+        boolean isSelfRef(Material mat) {
+            return ingredients.size() == 1 && ingredients.get(0).options.contains(mat);
+        }
     }
 }

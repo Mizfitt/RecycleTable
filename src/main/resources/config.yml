@@ -18,6 +18,38 @@ blacklist: []
 
 
 # ==============================================================
+# 🧱 BASE MATERIALS
+# --------------------------------------------------------------
+# Recycling breaks items down in whole recipe groups only
+# (27 sticks -> 13 planks + 1 stick -> 3 logs + 1 plank + 1 stick).
+# Materials listed here are never broken down further, even if
+# they have a crafting recipe (stops ingots -> nuggets,
+# leather -> rabbit hide, dyes -> flowers).
+# Use Material names; * works as a wildcard at the start or end.
+# ==============================================================
+recycling:
+  base-materials:
+    - "*_INGOT"
+    - "*_DYE"
+    - DIAMOND
+    - EMERALD
+    - LAPIS_LAZULI
+    - REDSTONE
+    - COAL
+    - CHARCOAL
+    - QUARTZ
+    - AMETHYST_SHARD
+    - NETHERITE_SCRAP
+    - LEATHER
+    - STRING
+    - SLIME_BALL
+    - HONEYCOMB
+    - GLOWSTONE_DUST
+    - BONE_MEAL
+    - WHEAT
+
+
+# ==============================================================
 # ⚙️ HOPPER BEHAVIOR
 # --------------------------------------------------------------
 # Allow hoppers to interact with recycling tables.

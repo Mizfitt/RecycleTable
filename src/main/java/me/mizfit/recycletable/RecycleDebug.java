@@ -123,15 +123,8 @@ public final class RecycleDebug {
             return;
         }
         begin(hand.getAmount() + "x " + hand.getType().name() + " (dry run, nothing consumed)");
-        List<ItemStack> raw = RecipeManager.decomposeToRaw(hand);
-        double dur = CompatibilityUtils.getDurabilityFactor(hand);
-        line(0, ChatColor.WHITE + "Step 3: scale by stack size " + hand.getAmount()
-                + " and durability factor " + fmt(dur));
-        for (ItemStack r : raw) {
-            double scaled = (double) r.getAmount() * hand.getAmount() * dur;
-            line(1, r.getType().name() + ": " + r.getAmount() + " x " + hand.getAmount()
-                    + " x " + fmt(dur) + " = " + fmt(scaled) + "  -> floor " + (int) Math.floor(scaled));
-        }
+        Map<Material, Integer> out = RecipeManager.recycle(hand, CompatibilityUtils.getDurabilityFactor(hand));
+        line(0, ChatColor.GREEN + "Final output: " + out);
         end(p);
     }
 }
