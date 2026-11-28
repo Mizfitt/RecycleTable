@@ -173,6 +173,18 @@ public class RecipeManager {
     public static int getRecipeCount() { return recipes.size(); }
 
     /**
+     * How many of this item make up one whole recipe group (3 for fences,
+     * 2 for stairs, 1 for tools and items that are not broken down).
+     * A stack must be a multiple of this to be recycled.
+     */
+    public static int getBatchSize(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return 1;
+        if (CompatibilityUtils.getDurabilityFactor(item) < 0.999) return 1;
+        Unit u = unitFor(item.getType(), item.getType().name());
+        return u == null ? 1 : u.out;
+    }
+
+    /**
      * Returns the whole-number output for recycling the full stack.
      * Damaged items (durability < 1) return a scaled share of their recipe,
      * rounded down, with a random roll per material if everything rounds to 0.

@@ -122,8 +122,10 @@ public final class RecycleDebug {
             p.sendMessage(ChatColor.RED + "Hold the item you want explained.");
             return;
         }
-        begin(hand.getAmount() + "x " + hand.getType().name() + " (dry run, nothing consumed)");
-        Map<Material, Integer> out = RecipeManager.recycle(hand, CompatibilityUtils.getDurabilityFactor(hand));
+        ItemStack sample = hand.clone();
+        sample.setAmount(RecipeManager.getBatchSize(hand));
+        begin(sample.getAmount() + "x " + sample.getType().name() + " (minimum input, dry run, nothing consumed)");
+        Map<Material, Integer> out = RecipeManager.recycle(sample, CompatibilityUtils.getDurabilityFactor(sample));
         line(0, ChatColor.GREEN + "Final output: " + out);
         end(p);
     }

@@ -153,6 +153,22 @@ public class TableListener implements Listener {
                 return;
             }
 
+            // Every stack must be a whole number of recipe batches (e.g. fences in 3s)
+            boolean wrongAmount = false;
+            for (ItemStack it : inputs) {
+                int batch = RecipeManager.getBatchSize(it);
+                int extra = it.getAmount() % batch;
+                if (extra == 0) continue;
+                wrongAmount = true;
+                String name = it.getType().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+                String fix = it.getAmount() < batch
+                        ? "add " + (batch - extra)
+                        : "remove " + extra + " or add " + (batch - extra);
+                p.sendMessage(ChatColor.RED + "You need to recycle " + name + " in multiples of " + batch
+                        + " (you have " + it.getAmount() + ", " + fix + ").");
+            }
+            if (wrongAmount) return;
+
             UUID owner = p.getUniqueId();
             RecycleSession session = new RecycleSession(owner, inputs, inv);
             session.setTableKey(tableKey);
