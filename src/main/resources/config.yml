@@ -9,6 +9,20 @@
 
 
 # ==============================================================
+# 🛠️ DEVELOPER SETTINGS
+# --------------------------------------------------------------
+# For testing only. Keep both false on live servers.
+# ==============================================================
+dev:
+  # Recycle items instantly when Recycle is clicked (no timers).
+  instant-processing: false
+
+  # Show a step-by-step breakdown of how each recycled item's output
+  # was calculated, in chat and the console. [DEBUG-RECYCLE]
+  debug-recycle: false
+
+
+# ==============================================================
 # 🔒 ITEM BLACKLIST
 # --------------------------------------------------------------
 # Items listed here cannot be recycled. Use Material names.
@@ -175,21 +189,6 @@ analytics:
 
   # How much item usage frequency influences complexity
   usage-weight: 0.6
-
-
-# ==============================================================
-# 🛠️ DEVELOPER SETTINGS
-# --------------------------------------------------------------
-# instant-processing: Set to true to skip all processing timers.
-#   Items are recycled immediately when the Recycle button is clicked.
-#   Useful for testing without waiting. Set to false on live servers.
-# ==============================================================
-dev:
-  instant-processing: false
-  # TEMPORARY: print a step-by-step breakdown of how each recycled item's
-  # output was calculated (chat + console). /recycletable debug explains the
-  # held item without recycling it. [DEBUG-RECYCLE]
-  debug-recycle: false
 
 
 # ==============================================================
