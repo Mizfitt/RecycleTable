@@ -44,6 +44,12 @@ public class CustomItems {
         return id.equals(stored);
     }
 
+    /** The component's ID (e.g. "recall_chamber"), or null if it isn't a component. */
+    public static String getId(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return null;
+        return item.getItemMeta().getPersistentDataContainer().get(getKey(), PersistentDataType.STRING);
+    }
+
     /** Returns true if the item is any of the 8 Recycling Table components. */
     public static boolean isComponent(ItemStack item) {
         if (item == null || !item.hasItemMeta()) return false;

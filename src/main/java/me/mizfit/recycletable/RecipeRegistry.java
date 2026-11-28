@@ -176,29 +176,33 @@ public class RecipeRegistry {
 
     // ── Final assembly ────────────────────────────────────────────────────────
 
+    public static final String RECYCLING_TABLE_KEY = "recycling_table";
+
     /**
      * Recycling Table (final assembly)
-     *   [ Disassembler ] [ Crafter's Codex ] [ Analyzer       ]
-     *   [ Resonator    ] [ Crafting Table  ] [ Sorting Chassis ]
-     *   [ Catalyst     ] [ Recall Chamber  ] [ Complexity Eng  ]
+     *   [ any ] [ any            ] [ any ]
+     *   [ any ] [ Crafting Table ] [ any ]
+     *   [ any ] [ any            ] [ any ]
      *
-     * All 8 surrounding slots require the exact custom component items.
-     * The centre is a plain Crafting Table.
+     * The 8 outer slots each accept any component, in any order. The recipe
+     * can't express "one of each" by itself, so ComponentProtectionListener
+     * clears the result unless all 8 different components are present.
      */
     private static void registerRecyclingTable(JavaPlugin plugin) {
         ShapedRecipe r = new ShapedRecipe(
-                new NamespacedKey(plugin, "recycling_table"),
+                new NamespacedKey(plugin, RECYCLING_TABLE_KEY),
                 RecyclingTableItem.createItem());
-        r.shape("DCA", "RXS", "LYE");
-        r.setIngredient('D', new RecipeChoice.ExactChoice(CustomItems.createDisassembler()));
-        r.setIngredient('C', new RecipeChoice.ExactChoice(CustomItems.createCodex()));
-        r.setIngredient('A', new RecipeChoice.ExactChoice(CustomItems.createAnalyzer()));
-        r.setIngredient('R', new RecipeChoice.ExactChoice(CustomItems.createResonator()));
+        r.shape("CCC", "CXC", "CCC");
+        r.setIngredient('C', new RecipeChoice.ExactChoice(
+                CustomItems.createDisassembler(),
+                CustomItems.createCodex(),
+                CustomItems.createAnalyzer(),
+                CustomItems.createResonator(),
+                CustomItems.createChassis(),
+                CustomItems.createCatalyst(),
+                CustomItems.createRecallChamber(),
+                CustomItems.createComplexityEngine()));
         r.setIngredient('X', Material.CRAFTING_TABLE);
-        r.setIngredient('S', new RecipeChoice.ExactChoice(CustomItems.createChassis()));
-        r.setIngredient('L', new RecipeChoice.ExactChoice(CustomItems.createCatalyst()));
-        r.setIngredient('Y', new RecipeChoice.ExactChoice(CustomItems.createRecallChamber()));
-        r.setIngredient('E', new RecipeChoice.ExactChoice(CustomItems.createComplexityEngine()));
         plugin.getServer().addRecipe(r);
     }
 }

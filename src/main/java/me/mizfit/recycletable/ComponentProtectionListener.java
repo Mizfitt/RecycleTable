@@ -60,13 +60,30 @@ public class ComponentProtectionListener implements Listener {
         Recipe r = e.getRecipe();
         if (r == null) return;
         String ours = RecycleTable.getInstance().getName().toLowerCase(Locale.ROOT);
-        if (r instanceof Keyed && ((Keyed) r).getKey().getNamespace().equals(ours)) return;
+        if (r instanceof Keyed && ((Keyed) r).getKey().getNamespace().equals(ours)) {
+            if (((Keyed) r).getKey().getKey().equals(RecipeRegistry.RECYCLING_TABLE_KEY)
+                    && !hasOneOfEachComponent(e.getInventory().getMatrix()))
+                e.getInventory().setResult(null);
+            return;
+        }
         for (ItemStack i : e.getInventory().getMatrix()) {
             if (CustomItems.isComponent(i) || RecyclingTableItem.isRecyclingTable(i)) {
                 e.getInventory().setResult(null);
                 return;
             }
         }
+    }
+
+    /** Outer 8 slots must hold all 8 different components; the centre must be a plain crafting table. */
+    private static boolean hasOneOfEachComponent(ItemStack[] matrix) {
+        if (matrix.length != 9 || RecyclingTableItem.isRecyclingTable(matrix[4])) return false;
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < 9; i++) {
+            if (i == 4) continue;
+            String id = CustomItems.getId(matrix[i]);
+            if (id == null || !ids.add(id)) return false;
+        }
+        return ids.size() == 8;
     }
 
     /** Stops repairing with a Sorting Chassis (iron ingot) and renaming, which would break the recipe match. */
