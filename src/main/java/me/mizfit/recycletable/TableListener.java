@@ -156,6 +156,12 @@ public class TableListener implements Listener {
             // Every stack must be a whole number of recipe batches (e.g. fences in 3s)
             boolean wrongAmount = false;
             for (ItemStack it : inputs) {
+                if (RecyclingTableItem.isRecyclingTable(it) || CustomItems.isComponent(it)) {
+                    wrongAmount = true;
+                    p.sendMessage(ChatColor.RED + ChatColor.stripColor(it.getItemMeta().getDisplayName())
+                            + " can't be recycled. Take it out to continue.");
+                    continue;
+                }
                 int batch = RecipeManager.getBatchSize(it);
                 int extra = it.getAmount() % batch;
                 if (extra == 0) continue;

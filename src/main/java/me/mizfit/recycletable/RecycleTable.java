@@ -27,6 +27,7 @@ public class RecycleTable extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PlayerJoinListener(), this);
         getServer().getPluginManager().registerEvents(new OverflowListener(), this);
         getServer().getPluginManager().registerEvents(new HologramChunkListener(), this);
+        getServer().getPluginManager().registerEvents(new ComponentProtectionListener(), this);
 
         // Command: /recycletable reload
         if (getCommand("recycletable") != null) {

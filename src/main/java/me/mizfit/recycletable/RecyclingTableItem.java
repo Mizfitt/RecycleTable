@@ -4,6 +4,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -43,22 +44,28 @@ public class RecyclingTableItem {
      * recycled into a book). setEnchantmentGlintOverride exists on 1.20.5+,
      * newer than the API this compiles against, so it is called reflectively.
      */
-    private static void applyGlint(ItemMeta meta) {
+    public static void applyGlint(ItemMeta meta) {
         try {
             meta.getClass().getMethod("setEnchantmentGlintOverride", Boolean.class).invoke(meta, Boolean.TRUE);
         } catch (ReflectiveOperationException ignored) {}
     }
 
-    /** Adds the shimmer to tables given out before it existed. */
-    public static void upgradeInventory(Player p) {
-        ItemStack[] contents = p.getInventory().getContents();
+    /**
+     * Adds the shimmer to tables and components made before it existed.
+     * Needed because the table recipe matches components exactly, so an
+     * old component without the shimmer would no longer fit the recipe.
+     */
+    public static void upgradeItems(Inventory inv) {
+        ItemStack[] contents = inv.getContents();
         for (int i = 0; i < contents.length; i++) {
             ItemStack it = contents[i];
-            if (!isRecyclingTable(it)) continue;
-            ItemMeta meta = it.getItemMeta();
-            applyGlint(meta);
-            it.setItemMeta(meta);
-            p.getInventory().setItem(i, it);
+            if (!isRecyclingTable(it) && !CustomItems.isComponent(it)) continue;
+            ItemMeta before = it.getItemMeta();
+            ItemMeta after = before.clone();
+            applyGlint(after);
+            if (after.equals(before)) continue;
+            it.setItemMeta(after);
+            inv.setItem(i, it);
         }
     }
 

@@ -44,6 +44,12 @@ public class CustomItems {
         return id.equals(stored);
     }
 
+    /** Returns true if the item is any of the 8 Recycling Table components. */
+    public static boolean isComponent(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return false;
+        return item.getItemMeta().getPersistentDataContainer().has(getKey(), PersistentDataType.STRING);
+    }
+
     // ── Private builder ───────────────────────────────────────────────────────
 
     private static ItemStack make(String id, Material mat, String name, String... lore) {
@@ -52,6 +58,7 @@ public class CustomItems {
         meta.setDisplayName(name);
         meta.setLore(Arrays.asList(lore));
         meta.getPersistentDataContainer().set(getKey(), PersistentDataType.STRING, id);
+        RecyclingTableItem.applyGlint(meta);
         item.setItemMeta(meta);
         return item;
     }
